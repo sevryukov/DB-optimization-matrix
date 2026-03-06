@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Матрица Оптимизатора БД</title>
+    
+    <!-- Подключаем Tailwind CSS для стилей -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Подключаем React и ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- Подключаем Babel для компиляции JSX прямо в браузере -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <style>
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-10px); }
+            50% { transform: translateX(10px); }
+            75% { transform: translateX(-10px); }
+        }
+        .animate-shake { animation: shake 0.4s ease-in-out; }
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        .animate-fade-in { animation: fadeIn 0.3s ease-in-out; }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(5px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        // --- ИСХОДНЫЕ ДАННЫЕ ИЗ PDF ---
+        const rawItems = [
+            { id: 1, type: 'criteria', title: 'Скорость выполнения запросов', desc: 'Самый очевидный показатель. Чем быстрее выполняется запрос, тем меньше времени пользователь ждет ответа системы.' },
+            { id: 2, type: 'criteria', title: 'Стоимость конечного решения', desc: 'Оптимизация не должна стоить дороже, чем прибыль от нее. Покупка сверхмощного сервера не всегда рентабельна.' },
+            { id: 3, type: 'criteria', title: 'Пропускная способность', desc: 'Количество одновременно выполняемых запросов. Важно для высоконагруженных систем с тысячами пользователей.' },
+            { id: 4, type: 'criteria', title: 'Ресурсозатратность (ресурсоемкость)', desc: 'Сколько CPU, памяти и диска потребляет система. Снижение потребления экономит деньги на инфраструктуру.' },
+            { id: 5, type: 'criteria', title: 'Количество ошибок', desc: 'Таймауты, дедлоки (deadlocks) и падения — это метрики качества, которые мы стремимся минимизировать.' },
+            { id: 6, type: 'criteria', title: 'Обратная связь от пользователей', desc: 'Жалобы клиентов или автоматические отчеты об ошибках (например, из Sentry) — это критерий того, что оптимизация необходима.' },
+            { id: 7, type: 'criteria', title: 'Квалификация людей', desc: 'Оценивается как критерий успешности команды: растет ли экспертиза после разбора инцидентов?' },
+            { id: 8, type: 'criteria', title: 'Скорость реакции на инцидент', desc: 'Отношение downtime / uptime. Как быстро мы поднимаем систему после сбоя или деградации производительности.' },
+            
+            { id: 9, type: 'objects', title: 'Сам Запрос', desc: 'Самый частый объект оптимизации. Переписывание SQL, добавление индексов, избавление от N+1.' },
+            { id: 10, type: 'objects', title: 'Железо (CPU, IO, сеть, память)', desc: 'Вертикальное масштабирование. Можно добавить оперативной памяти или перейти на быстрые NVMe диски.' },
+            { id: 11, type: 'objects', title: 'Клиент (DAL)', desc: 'Оптимизация на стороне приложения: настройка пула коннектов, кэширование (Redis, Memcached), пакетная вставка.' },
+            { id: 12, type: 'objects', title: 'Программное обеспечение', desc: 'Обновление или смена СУБД (например, переход на новую мажорную версию), смена ОС или ПО виртуализации.' },
+            { id: 13, type: 'objects', title: 'Конфигурация (СУБД, ОС)', desc: 'Тюнинг параметров СУБД (например, work_mem в PostgreSQL или innodb_buffer_pool_size в MySQL).' },
+            { id: 14, type: 'objects', title: 'Структуры и типы данных', desc: 'Нормализация или денормализация, партицирование таблиц, выбор правильных типов данных (int вместо varchar).' },
+            { id: 15, type: 'objects', title: 'Люди (разработчики, QA, админы)', desc: 'Обучение команды, внедрение код-ревью для SQL-миграций. Люди — это тоже объект изменений!' },
+
+            { id: 16, type: 'tools', title: 'Знания (квалификация, аргументация)', desc: 'Главный инструмент! Без понимания архитектуры БД все остальные инструменты бесполезны.' },
+            { id: 17, type: 'tools', title: 'Статистика запросов', desc: 'Инструмент для поиска "узких горлышек". Например, pg_stat_statements показывает самые долгие и частые запросы.' },
+            { id: 18, type: 'tools', title: 'Мониторинг и логирование', desc: 'Графана, Zabbix, логи СУБД. Позволяют видеть картину в реальном времени и анализировать инциденты.' },
+            { id: 19, type: 'tools', title: 'Тесты', desc: 'Нагрузочные, модульные, A/B и Stress-тесты. Помогают проверить систему на прочность до релиза.' },
+            { id: 20, type: 'tools', title: 'Средства отладки', desc: 'План исполнения запроса (EXPLAIN), профилировщики и дебаггеры. Показывают, КАК именно выполняется запрос внутри БД.' },
+            { id: 21, type: 'tools', title: 'ПО для автоматизации', desc: 'Docker, Vagrant, CI/CD. Позволяют развернуть точную копию продакшена для безопасных экспериментов с оптимизацией.' },
+        ];
+
+        const columns = [
+            { id: 'criteria', title: 'Критерии', subtitle: 'Метрики и цели. Зачем оптимизируем?', color: 'bg-blue-100 border-blue-300 text-blue-800' },
+            { id: 'objects', title: 'Объекты', subtitle: 'Что именно мы меняем и настраиваем?', color: 'bg-purple-100 border-purple-300 text-purple-800' },
+            { id: 'tools', title: 'Инструменты', subtitle: 'Чем измеряем, диагностируем и чиним?', color: 'bg-amber-100 border-amber-300 text-amber-800' },
+        ];
+
+        const shuffleArray = (array) => {
+            const newArr = [...array];
+            for (let i = newArr.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [newArr[i], newArr[j]] = [newArr[j], newArr[i]];
+            }
+            return newArr;
+        };
+
+        const Icons = {
+            Target: () => <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>,
+            Check: () => <svg className="w-6 h-6 text-green-500 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7"></path></svg>,
+            X: () => <svg className="w-6 h-6 text-red-500 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12"></path></svg>,
+            Brain: () => <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"></path></svg>,
+        };
+
+        function App() {
+            const [bank, setBank] = useState([]);
+            const [matrix, setMatrix] = useState({ criteria: [], objects: [], tools: [] });
+            const [activeCard, setActiveCard] = useState(null);
+            const [modalState, setModalState] = useState('idle'); 
+            const [isFinished, setIsFinished] = useState(false);
+
+            useEffect(() => {
+                setBank(shuffleArray(rawItems));
+            }, []);
+
+            useEffect(() => {
+                if (bank.length === 0 && matrix.criteria.length > 0) {
+                    setIsFinished(true);
+                }
+            }, [bank, matrix]);
+
+            const handleCardClick = (item) => {
+                setActiveCard(item);
+                setModalState('idle');
+            };
+
+            const handleGuess = (guessedType) => {
+                if (guessedType === activeCard.type) {
+                    setModalState('success');
+                } else {
+                    setModalState('error');
+                    setTimeout(() => {
+                        if (activeCard) setModalState('idle');
+                    }, 1500);
+                }
+            };
+
+            const confirmPlacement = () => {
+                setMatrix(prev => ({
+                    ...prev,
+                    [activeCard.type]: [...prev[activeCard.type], activeCard]
+                }));
+                setBank(prev => prev.filter(i => i.id !== activeCard.id));
+                setActiveCard(null);
+            };
+
+            const resetGame = () => {
+                setMatrix({ criteria: [], objects: [], tools: [] });
+                setBank(shuffleArray(rawItems));
+                setIsFinished(false);
+            };
+
+            return (
+                <div className="min-h-screen bg-slate-50 text-slate-800 font-sans p-4 md:p-8 flex flex-col">
+                    {/* HEADER */}
+                    <div className="flex justify-between items-center mb-8">
+                        <div>
+                            <h1 className="text-3xl font-bold text-slate-900 flex items-center">
+                                <Icons.Target /> Матрица Оптимизатора БД
+                            </h1>
+                            <p className="text-slate-500 mt-1">Интерактивный урок: Распределите элементы по колонкам с обоснованием.</p>
+                        </div>
+                        <button 
+                            onClick={resetGame}
+                            className="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg transition-colors font-medium text-sm"
+                        >
+                            Начать заново
+                        </button>
+                    </div>
+
+                    {isFinished && (
+                        <div className="mb-8 p-6 bg-green-100 border border-green-300 rounded-xl text-center">
+                            <h2 className="text-2xl font-bold text-green-800 mb-2">🎉 Отличная работа!</h2>
+                            <p className="text-green-700">Матрица оптимизатора полностью собрана. Вы можете использовать ее как конспект.</p>
+                        </div>
+                    )}
+
+                    {/* MATRIX BOARD */}
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10 flex-grow">
+                        {columns.map(col => (
+                            <div key={col.id} className="flex flex-col bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+                                <div className={`${col.color} p-4 border-b flex justify-between items-center`}>
+                                    <div>
+                                        <h2 className="text-xl font-bold">{col.title}</h2>
+                                        <p className="text-sm opacity-80">{col.subtitle}</p>
+                                    </div>
+                                    <span className="font-bold bg-white/30 px-3 py-1 rounded-full text-sm">
+                                        {matrix[col.id].length}
+                                    </span>
+                                </div>
+                                <div className="p-4 flex-grow bg-slate-50/50 flex flex-col gap-3 min-h-[200px]">
+                                    {matrix[col.id].length === 0 && (
+                                        <div className="text-slate-400 text-center mt-10 italic text-sm">
+                                            Здесь пока пусто...
+                                        </div>
+                                    )}
+                                    {matrix[col.id].map((item, idx) => (
+                                        <div key={item.id} className="bg-white p-3 rounded shadow-sm border border-slate-200 text-sm animate-fade-in flex items-start">
+                                            <span className="text-xs font-bold text-slate-400 w-5 mt-0.5">{idx + 1}.</span>
+                                            <span className="font-medium text-slate-700">{item.title}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+
+                    {/* BANK */}
+                    {!isFinished && (
+                        <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                            <div className="flex items-center justify-between mb-4">
+                                <h3 className="text-lg font-bold text-slate-800 flex items-center">
+                                    <Icons.Brain /> Банк неразобранных элементов
+                                </h3>
+                                <span className="text-sm text-slate-500 font-medium">Осталось: {bank.length}</span>
+                            </div>
+                            
+                            <div className="flex gap-3 overflow-x-auto pb-4 hide-scrollbar cursor-grab active:cursor-grabbing">
+                                {bank.map(item => (
+                                    <button
+                                        key={item.id}
+                                        onClick={() => handleCardClick(item)}
+                                        className="flex-shrink-0 w-64 h-24 bg-slate-100 hover:bg-slate-800 hover:text-white border border-slate-300 rounded-lg p-4 text-left transition-all group flex flex-col justify-center shadow-sm"
+                                    >
+                                        <span className="font-semibold leading-tight group-hover:scale-105 transform transition-transform">
+                                            {item.title}
+                                        </span>
+                                        <span className="text-xs text-slate-400 mt-2 group-hover:text-slate-300">Нажмите для обсуждения ➔</span>
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+
+                    {/* MODAL */}
+                    {activeCard && (
+                        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+                            <div className={`bg-white rounded-2xl shadow-xl w-full max-w-2xl overflow-hidden transition-all transform ${modalState === 'error' ? 'animate-shake border-2 border-red-500' : 'border border-slate-200'}`}>
+                                <div className="bg-slate-800 text-white p-6 relative">
+                                    <button 
+                                        onClick={() => setActiveCard(null)}
+                                        className="absolute top-4 right-4 text-slate-400 hover:text-white transition-colors"
+                                    >✕</button>
+                                    <h3 className="text-sm font-bold tracking-wider text-slate-400 uppercase mb-2">Обсуждение элемента</h3>
+                                    <h2 className="text-3xl font-bold">{activeCard.title}</h2>
+                                </div>
+
+                                <div className="p-6">
+                                    {modalState === 'idle' && (
+                                        <div className="text-center py-4">
+                                            <p className="text-lg text-slate-600 mb-8 font-medium">
+                                                Студенты, как вы думаете, к какой категории относится этот элемент и <span className="underline decoration-indigo-300 decoration-2">почему</span>?
+                                            </p>
+                                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                                <button onClick={() => handleGuess('criteria')} className="py-4 px-2 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl font-bold transition-colors">
+                                                    Это Критерий<br/><span className="text-sm font-normal text-blue-500">(Метрика успеха)</span>
+                                                </button>
+                                                <button onClick={() => handleGuess('objects')} className="py-4 px-2 bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 rounded-xl font-bold transition-colors">
+                                                    Это Объект<br/><span className="text-sm font-normal text-purple-500">(То, что меняем)</span>
+                                                </button>
+                                                <button onClick={() => handleGuess('tools')} className="py-4 px-2 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 rounded-xl font-bold transition-colors">
+                                                    Это Инструмент<br/><span className="text-sm font-normal text-amber-600">(То, чем чиним)</span>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {modalState === 'error' && (
+                                        <div className="text-center py-10">
+                                            <Icons.X />
+                                            <h3 className="text-xl font-bold text-red-600 mb-2">Не совсем так!</h3>
+                                            <p className="text-slate-600">Давайте порассуждаем еще раз. Подумайте о сути этого элемента.</p>
+                                        </div>
+                                    )}
+
+                                    {modalState === 'success' && (
+                                        <div className="py-2 animate-fade-in">
+                                            <div className="flex items-center justify-center mb-4">
+                                                <div className="bg-green-100 p-2 rounded-full mr-3">
+                                                    <Icons.Check />
+                                                </div>
+                                                <h3 className="text-2xl font-bold text-green-700">Абсолютно верно!</h3>
+                                            </div>
+                                            <div className="bg-slate-50 border-l-4 border-green-500 p-5 rounded-r-xl my-6">
+                                                <h4 className="font-bold text-slate-800 mb-2">Обоснование:</h4>
+                                                <p className="text-slate-700 leading-relaxed text-lg">{activeCard.desc}</p>
+                                            </div>
+                                            <button onClick={confirmPlacement} className="w-full py-4 bg-slate-800 hover:bg-slate-900 text-white rounded-xl font-bold text-lg transition-colors shadow-md">
+                                                Продолжить ➔
+                                            </button>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
